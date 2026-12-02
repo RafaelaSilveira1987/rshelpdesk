@@ -121,3 +121,6 @@ Base v1.0.9.2. Migration 009 obrigatória. Portal restrito por padrão; modalida
 
 ## v1.0.9.3.1 — Diagnóstico e confirmação de acesso público
 Consulte [CORRECAO-v1.0.9.3.1.md](CORRECAO-v1.0.9.3.1.md). Sem nova migration; preserva credenciais e isolamento.
+
+## v1.0.9.3.2 — Cabeçalho do portal
+Remove apenas o sufixo PORTAL DO SOLICITANTE e o separador do cabeçalho de acesso do solicitante, preservando nome, logotipo e modos de acesso. Sem migration ou alterações de autenticação. Assets inalterados.
