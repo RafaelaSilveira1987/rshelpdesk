@@ -1,0 +1,2 @@
+RS HelpDesk v1.0.9.3.3 — Identidade condicional no login do portal
+Base: v1.0.9.3.2; migration 009 existente; assets 10931 (inalterados).
