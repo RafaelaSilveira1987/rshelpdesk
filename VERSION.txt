@@ -1,2 +1,2 @@
-RS HelpDesk v1.0.9.3 — Portal público com verificação de e-mail
-Base: v1.0.9.2; migration 009; assets 1093.
+RS HelpDesk v1.0.9.3.1 — Diagnóstico e confirmação de acesso público
+Base: v1.0.9.3; migration 009 existente; assets 10931.

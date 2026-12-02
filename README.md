@@ -118,3 +118,6 @@ Base v1.0.9.1. Reforço de autorização nas consultas de mensagens/anexos e rev
 ## v1.0.9.3 — Portal público e cadastro automático
 
 Base v1.0.9.2. Migration 009 obrigatória. Portal restrito por padrão; modalidades público/híbrido optativas com confirmação de e-mail e sessão limitada ao portal. Reaproveita fluxo de chamados/anexos/notificações e cadastro global de solicitantes, sem alterar vínculos ou senhas existentes. SMTP TLS central e optativo; configure e teste antes de habilitar. Consulte [HOMOLOGACAO-v1.0.9.3.md](HOMOLOGACAO-v1.0.9.3.md). Envio real de e-mail, SQL e proteção antiabuso na VPS ainda exigem homologação. Não publicar automaticamente.
+
+## v1.0.9.3.1 — Diagnóstico e confirmação de acesso público
+Consulte [CORRECAO-v1.0.9.3.1.md](CORRECAO-v1.0.9.3.1.md). Sem nova migration; preserva credenciais e isolamento.

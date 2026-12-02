@@ -23,11 +23,40 @@ function hd_public_email($v): string {
  if(!is_string($v)||strlen($v)>190)throw new DomainException('Informe um e-mail válido.');$v=strtolower(trim($v));if(!filter_var($v,FILTER_VALIDATE_EMAIL)||preg_match('/[\r\n<>]/',$v))throw new DomainException('Informe um e-mail válido.');return $v;
 }
 function hd_public_challenge(int $tid,string $email,string $name,string $intent,string $code,int $now): array {
- $key=bin2hex(random_bytes(32));return ['tid'=>$tid,'email'=>$email,'name'=>$name,'intent'=>$intent,'key'=>$key,'digest'=>hash_hmac('sha256',$code,$key),'expires'=>$now+600,'attempts'=>0];
+ $key=bin2hex(random_bytes(32));return ['reference'=>strtoupper(bin2hex(random_bytes(6))),'tid'=>$tid,'email'=>$email,'name'=>$name,'intent'=>$intent,'key'=>$key,'digest'=>hash_hmac('sha256',$code,$key),'expires'=>$now+600,'attempts'=>0];
 }
 function hd_public_check(array &$c,int $tid,$code,int $now): bool {
  if(($c['tid']??null)!==$tid||($c['expires']??0)<=$now||($c['attempts']??5)>=5)return false;
  $c['attempts']++;return is_string($code)&&preg_match('/^[0-9]{8}$/D',$code)&&hash_equals($c['digest'],hash_hmac('sha256',$code,$c['key']));
+}
+// Non-secret correlation label; never log the code, digest, email or session ID.
+function hd_public_challenge_status(?array $c,int $tid,int $now): string {
+ if(!$c||($c['tid']??null)!==$tid||!isset($c['reference'],$c['key'],$c['digest']))return 'missing';
+ if(($c['expires']??0)<=$now)return 'expired';
+ if(($c['attempts']??5)>=5)return 'blocked';
+ return 'ready';
+}
+function hd_public_trace(string $event,int $tid,?array $c=null): void {
+ $ref=$c['reference']??'';$ref=is_string($ref)&&preg_match('/^[A-F0-9]{12}$/D',$ref)?$ref:'none';
+ error_log('RS HelpDesk public: '.$event.' tenant='.$tid.' reference='.$ref);
+}
+function hd_public_verify_challenge(array &$session,int $tid,$reference,$code,int $now): array {
+ $c=$session['public_challenge']??null;$c=is_array($c)?$c:null;
+ $status=hd_public_challenge_status($c,$tid,$now);
+ if($status==='ready'){
+  if(!is_string($reference)||!hash_equals($c['reference'],$reference))$status='superseded';
+  elseif(hd_public_check($session['public_challenge'],$tid,is_string($code)?trim($code):$code,$now)){
+   unset($session['public_challenge']);hd_public_trace('verified',$tid,$c);return $c;
+  }else $status=($session['public_challenge']['attempts']??5)>=5?'blocked':'incorrect';
+ }
+ hd_public_trace($status,$tid,$c);
+ throw new DomainException(match($status){
+  'missing'=>'A solicitação de código não está nesta sessão. Solicite outro código neste navegador.',
+  'expired'=>'O código expirou. Solicite outro código.',
+  'blocked'=>'Limite de tentativas atingido. Solicite outro código.',
+  'superseded'=>'Esta tela pertence a uma solicitação anterior. Atualize a página e confira a referência do e-mail.',
+  default=>'Código incorreto. Confira os oito dígitos e a referência do e-mail mais recente.'
+ });
 }
 function hd_public_session_allows(array $session,?array $tenant,string $mode,?array $u,string $access,int $now): bool {
  if(!isset($session['public_portal']))return true;
@@ -53,13 +82,13 @@ function hd_smtp_reply($socket,array $expected): void {
 }
 function hd_smtp_write($socket,string $s): void {while($s!==''){$n=fwrite($socket,$s);if(!$n)throw new RuntimeException('Falha de comunicação SMTP.');$s=substr($s,$n);}}
 function hd_smtp_cmd($socket,string $s,array $codes): void {hd_smtp_write($socket,$s."\r\n");hd_smtp_reply($socket,$codes);}
-function hd_public_send_code(array $cfg,string $email,string $code): void {
- $email=hd_public_email($email);if(!preg_match('/^[0-9]{8}$/D',$code))throw new RuntimeException('Código inválido.');
+function hd_public_send_code(array $cfg,string $email,string $code,?string $reference=null): void {
+ $email=hd_public_email($email);if(!preg_match('/^[0-9]{8}$/D',$code)||($reference!==null&&!preg_match('/^[A-F0-9]{12}$/D',$reference)))throw new RuntimeException('Código ou referência inválida.');
  $ctx=stream_context_create(['ssl'=>['verify_peer'=>true,'verify_peer_name'=>true,'peer_name'=>$cfg['host'],'allow_self_signed'=>false,'crypto_method'=>STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT|STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT]]);
  $socket=@stream_socket_client(($cfg['port']===465?'tls://':'tcp://').$cfg['host'].':'.$cfg['port'],$errno,$errstr,8,STREAM_CLIENT_CONNECT,$ctx);if(!$socket)throw new RuntimeException('Não foi possível conectar ao SMTP.');stream_set_timeout($socket,8);
  try{hd_smtp_reply($socket,[220]);hd_smtp_cmd($socket,'EHLO helpdesk.local',[250]);if($cfg['port']===587){hd_smtp_cmd($socket,'STARTTLS',[220]);if(!stream_socket_enable_crypto($socket,true,STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT|STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT))throw new RuntimeException('TLS SMTP indisponível.');hd_smtp_cmd($socket,'EHLO helpdesk.local',[250]);}
  hd_smtp_cmd($socket,'AUTH LOGIN',[334]);hd_smtp_cmd($socket,base64_encode($cfg['user']),[334]);hd_smtp_cmd($socket,base64_encode($cfg['pass']),[235]);hd_smtp_cmd($socket,'MAIL FROM:<'.$cfg['from'].'>',[250]);hd_smtp_cmd($socket,'RCPT TO:<'.$email.'>',[250,251]);hd_smtp_cmd($socket,'DATA',[354]);
- $msg='From: RS HelpDesk <'.$cfg['from'].">\r\nTo: <".$email.">\r\nSubject: Codigo de acesso RS HelpDesk\r\nDate: ".gmdate('D, d M Y H:i:s').' +0000'."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode("Seu código de acesso: $code\nVálido por 10 minutos. Não compartilhe. Se não solicitou, ignore este e-mail.\n"),76,"\r\n");hd_smtp_write($socket,$msg.".\r\n");hd_smtp_reply($socket,[250]);
+ $msg='From: RS HelpDesk <'.$cfg['from'].">\r\nTo: <".$email.">\r\nSubject: ".($reference===null?'[TESTE SMTP] RS HelpDesk - nao autentica':'Codigo de acesso RS HelpDesk - '.$reference)."\r\nDate: ".gmdate('D, d M Y H:i:s').' +0000'."\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n".chunk_split(base64_encode($reference===null?"Mensagem de teste SMTP. Nenhum código desta mensagem autentica.\n":"Seu código de acesso: $code\nReferência: $reference\nVálido por 10 minutos. Não compartilhe. Se não solicitou, ignore este e-mail.\n"),76,"\r\n");hd_smtp_write($socket,$msg.".\r\n");hd_smtp_reply($socket,[250]);
  }finally{fclose($socket);}
 }
 function hd_public_rate(string $bucket,string $id,int $now,int $limit=8): void {
@@ -74,6 +103,7 @@ function hd_public_request(int $tid,array $post): void {
  hd_public_rate('ip',(string)($_SERVER['REMOTE_ADDR']??'unknown'),$now,60);hd_public_rate('email',$email,$now,5);hd_public_rate('global','smtp',$now,300);
  if(random_int(1,100)===1)hd_login_cleanup(db(),$now);
  unset($_SESSION['public_challenge']);$code=str_pad((string)random_int(0,99999999),8,'0',STR_PAD_LEFT);
- try{hd_public_send_code($cfg,$email,$code);}catch(Throwable $e){error_log('RS HelpDesk: falha no envio de código SMTP.');throw new DomainException('Não foi possível enviar o código. Tente mais tarde ou contate o suporte.');}
- $_SESSION['public_challenge']=hd_public_challenge($tid,$email,$name,$intent,$code,$now);
+ $challenge=hd_public_challenge($tid,$email,$name,$intent,$code,$now);
+ try{hd_public_send_code($cfg,$email,$code,$challenge['reference']);}catch(Throwable $e){error_log('RS HelpDesk: falha no envio de código SMTP.');throw new DomainException('Não foi possível enviar o código. Tente mais tarde ou contate o suporte.');}
+ $challenge['expires']=time()+600;$_SESSION['public_challenge']=$challenge;hd_public_trace('issued',$tid,$challenge);
 }

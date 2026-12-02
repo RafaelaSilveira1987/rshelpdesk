@@ -6,8 +6,9 @@
 <?php if($publicMode==='hybrid'):?><hr class="public-divider"><p class="hint">Já tem senha? Acesse sua conta abaixo.</p><?php endif;?>
 <?php elseif($publicAccess==='verify'): ?>
 <h2>Confirme seu e-mail.</h2><p class="muted">Digite o código de oito dígitos enviado ao seu endereço. Ele expira em 10 minutos e vale apenas neste navegador.</p>
+<?php $reference=(string)($_SESSION['public_challenge']['reference']??''); if($reference!==''):?><p class="hint">Referência do e-mail: <strong><?=e($reference)?></strong></p><?php endif;?>
 <?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php endif;?>
-<form method="post" action="<?=e($url.'?access=verify')?>"><?=Csrf::input()?><input type="hidden" name="action" value="public.verify"><label for="public-code">Código de acesso</label><input id="public-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" required><button class="primary full">Confirmar e continuar</button></form>
+<form method="post" action="<?=e($url.'?access=verify')?>"><?=Csrf::input()?><input type="hidden" name="action" value="public.verify"><input type="hidden" name="reference" value="<?=e($reference)?>"><label for="public-code">Código de acesso</label><input id="public-code" name="code" type="text" autocomplete="one-time-code" inputmode="numeric" maxlength="8" pattern="[0-9]{8}" required><button class="primary full">Confirmar e continuar</button></form>
 <p class="help"><a href="<?=e($url.'?access='.(($_SESSION['public_challenge']['intent']??'new')==='follow'?'follow':'new'))?>">Solicitar outro código</a> · <a href="<?=e($url)?>">Voltar</a></p>
 <?php else: ?>
 <h2><?=$publicAccess==='new'?'Abra sua solicitação.':'Acompanhe seus chamados.'?></h2><p class="muted">Primeiro confirme seu e-mail. Não será necessário criar uma senha.</p>
