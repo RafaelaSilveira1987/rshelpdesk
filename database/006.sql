@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS hd_login_attempts (attempt_key CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY, window_start BIGINT UNSIGNED NOT NULL, attempts INT UNSIGNED NOT NULL DEFAULT 0, KEY ix_login_window(window_start)) ENGINE=InnoDB;

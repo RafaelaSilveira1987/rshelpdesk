@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS hd_sla_policies (tenant_id BIGINT UNSIGNED NOT NULL, priority ENUM('low','normal','high','critical') NOT NULL, first_minutes INT UNSIGNED NOT NULL, resolution_minutes INT UNSIGNED NOT NULL, enabled TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY(tenant_id,priority), FOREIGN KEY(tenant_id) REFERENCES tenants(id)) ENGINE=InnoDB;

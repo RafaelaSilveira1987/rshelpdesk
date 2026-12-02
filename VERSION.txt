@@ -1,0 +1,2 @@
+RS HelpDesk v1.0.9.2 — Auditoria pré-produção
+Base: v1.0.9.1; migration 008 existente; assets 1092.
