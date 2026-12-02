@@ -124,3 +124,7 @@ Consulte [CORRECAO-v1.0.9.3.1.md](CORRECAO-v1.0.9.3.1.md). Sem nova migration; p
 
 ## v1.0.9.3.2 — Cabeçalho do portal
 Remove apenas o sufixo PORTAL DO SOLICITANTE e o separador do cabeçalho de acesso do solicitante, preservando nome, logotipo e modos de acesso. Sem migration ou alterações de autenticação. Assets inalterados.
+
+## v1.0.9.3.3 — Identidade condicional no portal
+
+O cabeçalho de acesso do portal mostra somente o logotipo quando cadastrado; sem logotipo, mostra o nome de exibição da empresa. Aplica-se às telas públicas, híbridas e restritas antes do login. A identificação de equipe e administração global permanece inalterada. Sem migration, sem alteração de autenticação ou assets. Teste: `php tests/login_identity.php`.

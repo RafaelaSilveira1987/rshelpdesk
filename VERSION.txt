@@ -1,2 +1,0 @@
-RS HelpDesk v1.0.9.3.2 — Ajuste visual do cabeçalho público
-Base: v1.0.9.3.1; migration 009 existente; assets 10931 (inalterados).
