@@ -122,3 +122,6 @@ for(const form of document.querySelectorAll('[data-brand-upload]')){
   finally{uploadInProgress=false;controls.forEach((el,i)=>el.disabled=disabled[i]);form.removeAttribute('aria-busy');}
  });
 }
+
+// A verified visitor can go straight to the existing ticket form.
+if(new URLSearchParams(location.search).get("new")==="1"){const dialog=document.getElementById("new-ticket");if(dialog&&!dialog.open)dialog.showModal();}

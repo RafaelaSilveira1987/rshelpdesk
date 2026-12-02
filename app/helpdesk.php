@@ -21,6 +21,7 @@ function hd_live_scope(array $u,string $mode,string $alias='t'): array {
  if(isset($u['password_hash'])){$scope.=' AND BINARY live_user.password_hash=?';$args[]=$u['password_hash'];}
  if($u['role']==='super_admin'){$scope.=" AND live_user.role='super_admin'";}
  else{$scope.=" AND live_user.role<>'super_admin' AND EXISTS (SELECT 1 FROM company_memberships live_member WHERE live_member.tenant_id=$alias.tenant_id AND live_member.user_id=live_user.id AND live_member.status='active' AND live_member.role=?)";$args[]=$u['role'];}
+ if(!empty($u['public_access']))$scope.=" AND EXISTS (SELECT 1 FROM hd_public_portals pp WHERE pp.tenant_id=$alias.tenant_id AND pp.access_mode IN ('public','hybrid'))";
  return [$scope.')',$args];
 }
 // Call inside transaction, after acquiring the tenant lock, before any mutation.
@@ -31,6 +32,7 @@ function hd_lock_actor(array $u,?int $tid): void {
  if($u['role']==='super_admin'){if($a['role']!=='super_admin')throw new DomainException('Acesso revogado.');return;}
  if($tid===null||$a['role']==='super_admin')throw new DomainException('Acesso revogado.');
  hd_one("SELECT user_id FROM company_memberships WHERE tenant_id=? AND user_id=? AND role=? AND status='active' FOR UPDATE",[$tid,$u['id'],$u['role']]);
+ if(!empty($u['public_access']))hd_one("SELECT tenant_id FROM hd_public_portals WHERE tenant_id=? AND access_mode IN ('public','hybrid') FOR UPDATE",[$tid]);
 }
 function hd_attachment_query(array $u,string $mode): array {
  [$scope,$args]=hd_live_scope($u,$mode);

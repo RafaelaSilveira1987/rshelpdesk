@@ -1,0 +1,1 @@
+CREATE TABLE IF NOT EXISTS hd_public_portals (tenant_id BIGINT UNSIGNED PRIMARY KEY, access_mode ENUM('restricted','public','hybrid') NOT NULL DEFAULT 'restricted', FOREIGN KEY(tenant_id) REFERENCES tenants(id)) ENGINE=InnoDB;

@@ -35,3 +35,6 @@
 
 /* 1.0.9.2: improve only the branded login, without touching workspace navigation. */
 .login-page.branded-portal .login-form>.portal-logo{max-width:min(100%,240px);max-height:100px;margin:14px auto 18px;padding:0;background:transparent;object-fit:contain}.login-page.branded-portal .login-form>.eyebrow{display:block;color:var(--portal-accent)}
+
+/* Public portal entry: existing login layout and company accent are preserved. */
+.public-access .public-cta{display:flex;justify-content:center;align-items:center;margin:10px 0;text-decoration:none;min-height:44px}.public-divider{border:0;border-top:1px solid #dedee6;margin:22px 0}.public-access .hint{font-size:.85rem;line-height:1.5}.public-access h2{margin-bottom:10px}.public-access .btn.primary{background:var(--portal-accent,#5146ba);color:white}

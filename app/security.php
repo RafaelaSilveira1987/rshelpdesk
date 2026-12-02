@@ -16,7 +16,7 @@ function hd_cookie_options(string $url): array {
 }
 function hd_login_limit_key(string $email,string $remote): string {return hash('sha256',strtolower(trim($email))."\0".$remote);}
 function hd_login_window(int $now): int {return intdiv($now,900)*900;}
-function hd_login_reserve(PDO $p,string $key,int $now): bool {
+function hd_login_reserve(PDO $p,string $key,int $now,int $limit=8): bool {
     $window=hd_login_window($now);
     // Atomic reservation serialized by the primary key. Count every attempt, not only failures.
     $p->beginTransaction();
@@ -24,7 +24,7 @@ function hd_login_reserve(PDO $p,string $key,int $now): bool {
         $p->prepare('INSERT INTO hd_login_attempts (attempt_key,window_start,attempts) VALUES (?,?,0) ON DUPLICATE KEY UPDATE attempt_key=attempt_key')->execute([$key,$window]);
         $q=$p->prepare('SELECT window_start,attempts FROM hd_login_attempts WHERE attempt_key=? FOR UPDATE');$q->execute([$key]);$row=$q->fetch();
         $n=(int)$row['window_start']===$window?(int)$row['attempts']:0;
-        if($n>=8){$p->commit();return false;}
+        if($n>=max(1,min(300,$limit))){$p->commit();return false;}
         $p->prepare('UPDATE hd_login_attempts SET window_start=?,attempts=? WHERE attempt_key=?')->execute([$window,$n+1,$key]);$p->commit();return true;
     } catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
 }

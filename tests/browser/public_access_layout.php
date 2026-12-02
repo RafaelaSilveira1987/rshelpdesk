@@ -1,0 +1,4 @@
+<?php
+require __DIR__.'/../../app/bootstrap.php';
+$_SESSION=[];$url='https://example.invalid/helpdesk/empresa';$publicAccess=$argv[1]??'';$publicMode=$argv[2]??'hybrid';$error='';
+?><!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style><?=file_get_contents(__DIR__.'/../../public/assets/app.css')?></style></head><body class="login-page branded-portal" style="--portal-accent:#93456c"><div class="login-layout"><aside class="hero"><div class="brand">RS HelpDesk</div></aside><main class="login-main"><div class="login-form"><span class="eyebrow">EMPRESA DE TESTE</span><?php require __DIR__.'/../../app/public_access_view.php';?><?php if($publicAccess===''&&$publicMode==='hybrid'):?><h2>Bem-vindo.</h2><form><label>E-mail<input type="email"></label><label>Senha<input type="password"></label><button class="primary full">Acessar plataforma</button></form><?php endif;?></div></main></div></body></html>

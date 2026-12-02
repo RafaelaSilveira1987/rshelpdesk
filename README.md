@@ -114,3 +114,7 @@ Base v1.0.9. Sem nova migration. Consulte `CORRECAO-v1.0.9.1.md`. Mantém os ane
 ## v1.0.9.2 — Auditoria pré-produção
 
 Base v1.0.9.1. Reforço de autorização nas consultas de mensagens/anexos e revalidação de credencial nas operações transacionais; diagnóstico de InnoDB e consistência; ajustes do logotipo no login. Sem nova migration para banco já atualizado na 008. Consulte `AUDITORIA-v1.0.9.2.md` para evidências, comandos e gates. Não usar produção antes da homologação SQL e do ambiente de deploy. 635 verificações PHP de regras/contratos e 38 cenários Chromium com fixtures; não equivalem a integração SQL real.
+
+## v1.0.9.3 — Portal público e cadastro automático
+
+Base v1.0.9.2. Migration 009 obrigatória. Portal restrito por padrão; modalidades público/híbrido optativas com confirmação de e-mail e sessão limitada ao portal. Reaproveita fluxo de chamados/anexos/notificações e cadastro global de solicitantes, sem alterar vínculos ou senhas existentes. SMTP TLS central e optativo; configure e teste antes de habilitar. Consulte [HOMOLOGACAO-v1.0.9.3.md](HOMOLOGACAO-v1.0.9.3.md). Envio real de e-mail, SQL e proteção antiabuso na VPS ainda exigem homologação. Não publicar automaticamente.

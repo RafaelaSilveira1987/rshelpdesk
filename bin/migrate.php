@@ -22,3 +22,5 @@ foreach(explode(';',file_get_contents(__DIR__.'/../database/007.sql')) as $sql) 
 echo "Migration 007 OK\n";
 foreach(explode(';',file_get_contents(__DIR__.'/../database/008.sql')) as $sql) if(trim($sql)!=='') $p->exec($sql);
 echo "Migration 008 OK\n";
+foreach(explode(';',file_get_contents(__DIR__.'/../database/009.sql')) as $sql) if(trim($sql)!=='') $p->exec($sql);
+echo "Migration 009 OK\n";

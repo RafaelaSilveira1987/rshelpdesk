@@ -18,6 +18,7 @@ require __DIR__.'/../app/dashboard.php';
 require __DIR__.'/../app/helpdesk.php';
 require __DIR__.'/../app/console.php';
 require __DIR__.'/../app/export.php';
+require __DIR__.'/../app/public_access.php';
 $requestPath=parse_url($_SERVER['REQUEST_URI'],PHP_URL_PATH)??'/';
 $basePath=rtrim(parse_url($base,PHP_URL_PATH)??'','/');
 if($basePath!==''&&$requestPath!==$basePath&&!str_starts_with($requestPath,$basePath.'/')){http_response_code(404);exit('Portal inexistente.');}
@@ -35,9 +36,17 @@ if(isset($_GET['brand_logo'])){
  if(!$logo||!in_array($logo['logo_mime'],['image/png','image/jpeg','image/webp'],true)||!$logo['logo_content']){http_response_code(404);exit;}
  session_write_close();header('Content-Type: '.$logo['logo_mime']);header('Content-Security-Policy: sandbox');echo $logo['logo_content'];exit;
 }
+$publicMode=$mode==='portal'?hd_public_mode((int)$tenant['id']):'restricted';
+$publicAvailable=$mode==='portal'&&hd_public_available($publicMode);
+$publicAccess=$_GET['access']??'';if(!is_string($publicAccess)||!in_array($publicAccess,['new','follow','verify'],true))$publicAccess='';
 $u=null;$error='';
 function identity($id,$tenant,$mode){$q=db()->prepare("SELECT * FROM users WHERE id=? AND status='active'");$q->execute([$id]);$a=$q->fetch();if(!$a)return null;if($mode==='global')return $a['role']==='super_admin'?$a:null;if($a['role']==='super_admin'){if($mode!=='team')return null;$a['tenant_id']=$tenant['id'];return $a;}$q=db()->prepare("SELECT role FROM company_memberships WHERE tenant_id=? AND user_id=? AND status='active'");$q->execute([$tenant['id'],$id]);$role=$q->fetchColumn();if(!$role||!portal_role($role,$mode))return null;$a['role']=$role;$a['tenant_id']=$tenant['id'];return $a;}
 if(isset($_SESSION['uid'])){$u=identity($_SESSION['uid'],$tenant,$mode);if($u&&!hash_equals((string)($_SESSION['credential_version']??''),hash('sha256',$u['password_hash']))){$u=null;$_SESSION=[];session_regenerate_id(true);}}
+if(!hd_public_session_allows($_SESSION,$tenant,$mode,$u,$publicAvailable?$publicMode:'restricted',time())){
+ if($mode==='portal'&&$tenant&&(int)$tenant['id']===($_SESSION['public_portal']['tid']??null)){unset($_SESSION['uid'],$_SESSION['credential_version'],$_SESSION['public_portal']);session_regenerate_id(true);}
+ $u=null;
+}
+if($u&&isset($_SESSION['public_portal']))$u['public_access']=true;
 $pages=$u?workspace_pages($mode,$u['role']):['overview'=>'Visão geral'];
 $page=$_GET['page']??'overview';
 if(!is_string($page)||!in_array($page,['overview','companies','users','audit','teams','categories','tickets','queues','productivity','sla','reports','notifications','settings','inbox','profile','branding'],true)){http_response_code(404);exit('Página não encontrada.');}
@@ -94,7 +103,18 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   if(!$ticketUpload&&!$brandUpload)hd_upload_response(403,['error'=>'Sessão ou permissão inválida. Confira seu acesso.']);
  }
  try{
- if($action==='login'&&!$u){
+ if(!$u&&$mode==='portal'&&$publicAvailable&&$action==='public.request'){
+ hd_public_request((int)$tenant['id'],$_POST);header('Location: '.$url.'?access=verify');exit;
+ }
+ elseif(!$u&&$mode==='portal'&&$publicAvailable&&$action==='public.verify'){
+ $challenge=$_SESSION['public_challenge']??null;$tid=(int)$tenant['id'];
+ if(!is_array($challenge)||!hd_public_check($_SESSION['public_challenge'],$tid,$_POST['code']??null,time()))throw new DomainException('Código inválido ou expirado. Confira o código ou solicite outro.');
+ unset($_SESSION['public_challenge']);$a=hd_public_account($tid,$challenge);
+ $_SESSION=[];session_regenerate_id(true);$_SESSION['uid']=$a['id'];$_SESSION['credential_version']=hash('sha256',$a['password_hash']);$_SESSION['public_portal']=['tid'=>$tid,'expires'=>time()+28800];Csrf::regenerate();
+ header('Location: '.workspace_url($base,$tenant,'portal','tickets').($challenge['intent']==='new'?'&new=1':''));exit;
+ }
+ elseif($action==='login'&&!$u){
+ if($publicAvailable&&$publicMode==='public')throw new DomainException('Use a confirmação por e-mail para entrar neste portal.');
  $email=$_POST['email']??'';$password=$_POST['password']??'';
  if(!is_string($email)||!is_string($password)||strlen($email)>190||strlen($password)>1024)throw new DomainException('Credenciais inválidas ou perfil incompatível com este portal.');
  $email=strtolower(trim($email));$now=time();$key=hd_login_limit_key($email,(string)($_SERVER['REMOTE_ADDR']??'unknown'));
@@ -104,7 +124,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  // Perform comparable password work even for unknown accounts.
  $verified=password_verify($password,$a['password_hash']??'$2y$12$MIwkFD4Cc1/2kxuXHjnryuRb81DSXi81MumfPHGQU2MmCWNfY2Oqa');
  if(!$a||!$verified||!($a=identity($a['id'],$tenant,$mode)))throw new DomainException('Credenciais inválidas ou perfil incompatível com este portal.');
- hd_login_clear(db(),$key,$now);audit($a,'login');session_regenerate_id(true);$_SESSION['uid']=$a['id'];$_SESSION['credential_version']=hash('sha256',$a['password_hash']);Csrf::regenerate();} 
+ hd_login_clear(db(),$key,$now);audit($a,'login');$_SESSION=[];session_regenerate_id(true);$_SESSION['uid']=$a['id'];$_SESSION['credential_version']=hash('sha256',$a['password_hash']);Csrf::regenerate();} 
  elseif($action==='logout'){$_SESSION=[];session_destroy();$expired=$cookie;unset($expired['lifetime']);$expired['expires']=time()-3600;setcookie(session_name(),'', $expired);}
  elseif($u&&in_array($action,['inbox.read','inbox.open','inbox.read_all'],true)&&hd_inbox_allowed($mode,$u['role'])){
  $item=hd_inbox_mark($u,$tenant,$mode,$action==='inbox.read_all'?null:hd_id($_POST['id']??null));
@@ -112,7 +132,8 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  if($action==='inbox.open'&&$item){$target=$mode==='global'?['slug'=>$item['slug']]:$tenant;$destination=workspace_url($base,$target,$mode==='global'?'team':$mode,'tickets').'&ticket='.(int)$item['ticket_id'];}
  header('Location: '.$destination);exit;
  }
- elseif($u&&$action==='profile.password'&&hd_inbox_allowed($mode,$u['role'])){$hash=hd_password_save($u,$_POST);session_regenerate_id(true);$_SESSION['credential_version']=hash('sha256',$hash);Csrf::regenerate();$_SESSION['notice']='Senha alterada. As outras sessões serão invalidadas.';header('Location: '.workspace_url($base,$tenant,$mode,'profile'));exit;}
+ elseif($u&&$action==='profile.password'&&!isset($_SESSION['public_portal'])&&hd_inbox_allowed($mode,$u['role'])){$hash=hd_password_save($u,$_POST);session_regenerate_id(true);$_SESSION['credential_version']=hash('sha256',$hash);Csrf::regenerate();$_SESSION['notice']='Senha alterada. As outras sessões serão invalidadas.';header('Location: '.workspace_url($base,$tenant,$mode,'profile'));exit;}
+ elseif($u&&$action==='portal.access.save'&&$tenant&&hd_brand_allowed($u,$mode)){hd_public_save($u,$tenant,$mode,$_POST);$_SESSION['notice']='Modalidade de acesso salva.';header('Location: '.workspace_url($base,$tenant,$mode,'branding'));exit;}
  elseif($u&&$action==='branding.save'&&hd_brand_allowed($u,$mode)){
   if(hd_upload_requested())session_write_close();
   if(hd_upload_requested())hd_submission_trace('branding_save_start');
@@ -121,7 +142,7 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
   $_SESSION['notice']='Personalização salva.';header('Location: '.workspace_url($base,$tenant,$mode,'branding'));exit;
  }
  elseif($u&&$action==='sla.save'&&$mode==='team'&&console_allowed($mode,$u['role'],'sla')){sla_save($u,$tenant,$mode,$_POST);$_SESSION['notice']='Prazos salvos com sucesso.';header('Location: '.workspace_url($base,$tenant,$mode,'sla'));exit;}
- elseif($u&&is_string($action)&&hd_action_allowed($u,$mode,$action)){if(hd_upload_requested())session_write_close();[$dest,$ticketId]=hd_post($u,$tenant,$mode,$action,$_POST);if(!hd_upload_requested())$_SESSION['notice']='Alteração salva com sucesso.';$destination=workspace_url($base,$tenant,$mode,$dest).($ticketId?'&ticket='.$ticketId:'');if(hd_upload_requested()){if($ticketId&&!hd_ticket_list((int)$tenant['id'],$u,$mode,'all',$ticketId))$destination=workspace_url($base,$tenant,$mode,'tickets');hd_upload_response(200,['redirect'=>$destination]);}header('Location: '.$destination);exit;}
+ elseif($u&&is_string($action)&&hd_action_allowed($u,$mode,$action)){if(hd_upload_requested())session_write_close();if($action==='ticket.create'&&isset($_SESSION['public_portal']))hd_public_rate('ticket',(string)$u['id'],time());[$dest,$ticketId]=hd_post($u,$tenant,$mode,$action,$_POST);if(!hd_upload_requested())$_SESSION['notice']='Alteração salva com sucesso.';$destination=workspace_url($base,$tenant,$mode,$dest).($ticketId?'&ticket='.$ticketId:'');if(hd_upload_requested()){if($ticketId&&!hd_ticket_list((int)$tenant['id'],$u,$mode,'all',$ticketId))$destination=workspace_url($base,$tenant,$mode,'tickets');hd_upload_response(200,['redirect'=>$destination]);}header('Location: '.$destination);exit;}
  elseif($u&&is_string($action)&&(allowed($u,$action)||($action==='membership.update'&&$mode==='team'&&allowed($u,'user.create'))||($action==='tenant.update'&&$mode==='global'&&$u['role']==='super_admin'))){
  db()->beginTransaction();if($mode==='team')hd_one("SELECT id FROM tenants WHERE id=? AND status='active' FOR UPDATE",[$tenant['id']]);if($action!=='tenant.update')hd_lock_actor($u,$mode==='team'?(int)$tenant['id']:null);$name=trim($_POST['name']??'');if(in_array($action,['tenant.create','user.create','tenant.update'],true)&&(!$name||strlen($name)>150))throw new DomainException('Nome inválido.');
  if($action==='tenant.create'&&$mode==='global'){ $slug=portal_slug($name);if(in_array($slug,['admin','assets','index','equipe','index-php'],true))$slug.='-portal';$slug=substr($slug,0,150);$q=db()->prepare('SELECT id FROM tenants WHERE slug=?');$q->execute([$slug]);if($q->fetch())$slug.='-'.bin2hex(random_bytes(4));db()->prepare('INSERT INTO tenants(name,slug) VALUES(?,?)')->execute([$name,$slug]);audit($u,$action,['id'=>db()->lastInsertId()]);}
@@ -156,11 +177,12 @@ if($_SERVER['REQUEST_METHOD']==='POST'){
  }catch(Throwable $ex){try{if(db()->inTransaction())db()->rollBack();}catch(Throwable $rollback){error_log('RS HelpDesk: falha no rollback.');}$error=$ex instanceof DomainException?$ex->getMessage():($ex instanceof PDOException&&($ex->errorInfo[1]??0)===1062?'Já existe um registro com esses dados neste ambiente.':'Não foi possível concluir a operação.');if(!($ex instanceof DomainException))error_log('RS HelpDesk: '.$ex->getMessage());if(hd_upload_requested()){hd_submission_trace('failed',is_string($_POST['_submission']??null)?$_POST['_submission']:'',['type'=>get_class($ex),'db_code'=>$ex instanceof PDOException?(int)($ex->errorInfo[1]??0):0]);if($ex instanceof PDOException&&in_array((int)($ex->errorInfo[1]??0),[1153,2006,2013],true))$error='Falha na comunicação com o banco. Consulte a confirmação. O administrador deve conferir max_allowed_packet e o log do servidor.';hd_upload_response($ex instanceof DomainException?422:500,['error'=>$error]);}}
 }
 $brand=hd_brand_info($tenant);
+$portalAccessSettings=$u&&$tenant&&$page==='branding'&&hd_brand_allowed($u,$mode)?['mode'=>hd_public_mode((int)$tenant['id']),'ready'=>hd_public_mail_config()!==null]:null;
 ?>
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RS HelpDesk · Central de suporte</title><link rel="stylesheet" href="<?=e($base)?>/assets/app.css?v=1092"><script defer src="<?=e($base)?>/assets/app.js?v=1092"></script></head>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RS HelpDesk · Central de suporte</title><link rel="stylesheet" href="<?=e($base)?>/assets/app.css?v=1093"><script defer src="<?=e($base)?>/assets/app.js?v=1093"></script></head>
 <?php $roles=['super_admin'=>'Superadministrador','admin'=>'Administrador','technician'=>'Técnico','requester'=>'Solicitante']; ?>
 <body class="<?= $u?'workspace':'login-page' ?><?= $mode==='portal'?' branded-portal':'' ?>"<?php if($mode==='portal'):?> style="--portal-accent:<?=e($brand['accent'])?>"<?php endif;?>>
 <?php if(!$u): ?>
 <div class="login-layout"><aside class="hero"><div class="brand"><span class="mark">RS</span><span>HelpDesk<small>RS DIGITAL LAB</small></span></div><div class="hero-content"><span class="eyebrow">SUPORTE QUE CONECTA</span><div class="orb" aria-hidden="true"><i></i><i></i><i></i><b>✓</b></div><h1>Conectamos<br>solicitações a <em>soluções.</em></h1><p>Organize o atendimento. Simplifique a comunicação. Transforme cada chamado em uma oportunidade.</p></div><div class="hero-footer">Uma solução RS Digital Lab <span>01 — HELP DESK</span></div></aside>
-<main class="login-main"><div class="login-form"><span class="eyebrow"><?=e($mode==='portal'?$brand['display_name']:($tenant['name']??'ADMINISTRAÇÃO GLOBAL'))?> · <?= $mode==='team'?'ACESSO DA EQUIPE':($mode==='portal'?'PORTAL DO SOLICITANTE':'ADMINISTRAÇÃO') ?></span><?php if($mode==='portal'&&$brand['has_logo']):?><img class="portal-logo" src="<?=e(workspace_url($base,$tenant,'portal').'?brand_logo=1')?>" alt="<?=e($brand['display_name'])?>"><?php endif;?><h2>Bem-vindo.</h2><p class="muted">Acesse sua conta para continuar.</p><?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php endif;?><form method="post"><?=Csrf::input()?><input type="hidden" name="action" value="login"><label for="email">E-mail</label><input id="email" type="email" name="email" autocomplete="username" placeholder="voce@empresa.com" required><label for="password">Senha</label><div class="password"><input id="password" type="password" name="password" autocomplete="current-password" placeholder="Sua senha" required><button type="button" class="reveal" aria-controls="password" aria-pressed="false">Mostrar</button></div><button class="primary full">Acessar plataforma <span>→</span></button></form><?php if($tenant):?><p class="help portal-switch"><?php if($mode==='portal'):?><a href="<?=e(workspace_url($base,$tenant,'team'))?>">Sou administrador ou técnico →</a><?php else:?><a href="<?=e(workspace_url($base,$tenant,'portal'))?>">Sou solicitante →</a><?php endif;?></p><?php endif;?><p class="help">Precisa de acesso? Entre em contato com seu administrador.</p></div><footer>Desenvolvido por RS Digital Lab · v1.0.9.2</footer></main></div>
+<main class="login-main"><div class="login-form"><span class="eyebrow"><?=e($mode==='portal'?$brand['display_name']:($tenant['name']??'ADMINISTRAÇÃO GLOBAL'))?> · <?= $mode==='team'?'ACESSO DA EQUIPE':($mode==='portal'?'PORTAL DO SOLICITANTE':'ADMINISTRAÇÃO') ?></span><?php if($mode==='portal'&&$brand['has_logo']):?><img class="portal-logo" src="<?=e(workspace_url($base,$tenant,'portal').'?brand_logo=1')?>" alt="<?=e($brand['display_name'])?>"><?php endif;?><?php if($publicAvailable): require __DIR__.'/../app/public_access_view.php'; endif;?><?php if(!$publicAvailable||($publicMode==='hybrid'&&$publicAccess==='')):?><h2>Bem-vindo.</h2><p class="muted">Acesse sua conta para continuar.</p><?php if($error):?><p class="alert" role="alert"><?=e($error)?></p><?php endif;?><form method="post"><?=Csrf::input()?><input type="hidden" name="action" value="login"><label for="email">E-mail</label><input id="email" type="email" name="email" autocomplete="username" placeholder="voce@empresa.com" required><label for="password">Senha</label><div class="password"><input id="password" type="password" name="password" autocomplete="current-password" placeholder="Sua senha" required><button type="button" class="reveal" aria-controls="password" aria-pressed="false">Mostrar</button></div><button class="primary full">Acessar plataforma <span>→</span></button></form><?php endif;?><?php if($tenant):?><p class="help portal-switch"><?php if($mode==='portal'):?><a href="<?=e(workspace_url($base,$tenant,'team'))?>">Sou administrador ou técnico →</a><?php else:?><a href="<?=e(workspace_url($base,$tenant,'portal'))?>">Sou solicitante →</a><?php endif;?></p><?php endif;?><?php if(!$publicAvailable):?><p class="help">Precisa de acesso? Entre em contato com seu administrador.</p><?php endif;?></div><footer>Desenvolvido por RS Digital Lab · v1.0.9.3</footer></main></div>
 <?php else: require __DIR__.'/../app/workspace.php'; endif; ?></body></html>
